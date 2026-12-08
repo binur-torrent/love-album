@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue } from "jotai";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { albumAtom, pageAtom, sheetsAtom } from "../state";
 import { Editor } from "./Editor";
 
@@ -32,20 +32,54 @@ export const UI = () => {
   const [editing, setEditing] = useState(false);
   const [page, setPage] = useAtom(pageAtom);
 
+  const sound = useRef(null);
+  const [muted, setMuted] = useState(() => {
+    try {
+      return localStorage.getItem("lovest-love-muted") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const soundLabel = muted ? "Unmute site" : "Mute site";
+
+  function toggleSound() {
+    if (!muted) sound.current.pause();
+    setMuted(!muted);
+    try {
+      localStorage.setItem("lovest-love-muted", String(!muted));
+    } catch {
+      // Muting still works when browser storage is unavailable.
+    }
+  }
+
   useEffect(() => {
-    const audio = new Audio("/audios/page-flip-01a.mp3");
+    const audio = sound.current;
+    if (audio.muted) return;
+    audio.currentTime = 0;
     audio.play().catch(() => {});
   }, [page]);
 
   return (
     <>
       <main className=" pointer-events-none select-none z-10 fixed  inset-0  flex justify-between flex-col">
-        <button className="settings" aria-label="Edit album" title="Edit album" onClick={() => setEditing(true)}>
-          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
-            <path d="m9.5 3 .5-1h4l.7 2.5 2 .94 2.5-.75 2 3.45-1.8 1.9v3.92l1.8 1.9-2 3.45-2.5-.75-2 .94L14 22h-4l-.7-2.5-2-.94-2.5.75-2-3.45 1.8-1.9v-3.92l-1.8-1.9 2-3.45 2.5.75 2-.94Z" />
-            <circle cx="12" cy="12" r="3.5"/>
-          </svg>
-        </button>
+        <audio ref={sound} muted={muted} src="/audios/page-flip-01a.mp3" preload="none" />
+        <div className="book-tools">
+          <button aria-label={soundLabel} title={soundLabel} onClick={toggleSound}>
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M11 4.5 5.5 9H2v6h3.5l5.5 4.5z" />
+              {muted
+                ? <path d="m16 9 6 6m0-6-6 6" />
+                : <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14" />}
+            </svg>
+          </button>
+          <button className="settings" aria-label="Edit album" title="Edit album" onClick={() => setEditing(true)}>
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="m9.5 3 .5-1h4l.7 2.5 2 .94 2.5-.75 2 3.45-1.8 1.9v3.92l1.8 1.9-2 3.45-2.5-.75-2 .94L14 22h-4l-.7-2.5-2-.94-2.5.75-2-3.45 1.8-1.9v-3.92l-1.8-1.9 2-3.45 2.5.75 2-.94Z" />
+              <circle cx="12" cy="12" r="3.5"/>
+            </svg>
+          </button>
+        </div>
         {editing && <Editor spread={page} close={index => {
           setPage(1 + Math.floor(index / 2));
           setEditing(false);

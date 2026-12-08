@@ -16,13 +16,16 @@ body {
   -webkit-text-stroke: 1px white;
 }
 
-.settings, .book-nav, .editor { pointer-events: auto; }
-.settings {
-  margin: 22px 22px 0 auto; width: 48px; height: 48px; display: grid; place-items: center;
+.book-tools, .book-nav, .editor { pointer-events: auto; }
+.book-tools {
+  display: flex; gap: 10px; margin: max(22px, env(safe-area-inset-top)) 22px 0 auto;
+}
+.book-tools button {
+  width: 48px; height: 48px; display: grid; place-items: center;
   color: white; border-radius: 50%; border: 1px solid #ffffff50;
   background: #210d1d80; backdrop-filter: blur(14px);
 }
-.settings:hover { background: #210d1dc0; }
+.book-tools button:hover { background: #210d1dc0; }
 .book-nav { align-self: center; max-width: 96%; margin-bottom: max(24px, env(safe-area-inset-bottom)); }
 .book-nav > div {
   display: flex; gap: 3px; overflow-x: auto; padding: 5px; border-radius: 40px;
