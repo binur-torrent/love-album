@@ -4,7 +4,7 @@ import { useAtom } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { albumAtom } from "../state";
 import { COLS, ROWS, deletePage, firstEmpty, fit, insert, place, rect, resizeFromCorner } from "../album";
-import { importPhoto, isShared, saveAlbum } from "../storage";
+import { importPhoto, isShared, pushAlbum, saveAlbum } from "../storage";
 
 function position(photo) {
   return Object.fromEntries(Object.entries(rect(photo)).map(([k, v]) => [k, v * 100 + "%"]));
@@ -43,6 +43,17 @@ export function Editor({ spread, close }) {
     modal.showModal();
     return () => { clearTimeout(timer.current); modal.close(); };
   }, []);
+
+  useEffect(() => {
+    if (isShared()) pushAlbum(album);
+  }, [album]);
+
+  useEffect(() => {
+    if (!isShared() || JSON.stringify(saved) === JSON.stringify(album)) return;
+    setAlbum(saved);
+    setDrag(d => d && d.page < saved.length ? d : null);
+    if (index >= saved.length) go(saved.length - 1, saved);
+  }, [saved]);
 
   useEffect(() => {
     dialog.current.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -384,7 +395,7 @@ export function Editor({ spread, close }) {
           <p className="hint">Drag a block to move it or its lower-right corner to resize. Hold at an edge to turn the page.</p>
         </fieldset>
           <div className="export-row">
-            <p className="local">{isShared() ? "Done saves for everyone." : "Done saves to this browser."}</p>
+            <p className="local">{isShared() ? "Changes appear for everyone instantly." : "Done saves to this browser."}</p>
             <button className="export-site" disabled={busy} onClick={downloadSite} title="Download this site with its photos and text">
               {exporting ? "Preparing ZIP…" : "Export for Vercel ↓"}
             </button>
