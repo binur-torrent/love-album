@@ -4,7 +4,7 @@ import { useAtom } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { albumAtom } from "../state";
 import { COLS, ROWS, deletePage, firstEmpty, fit, insert, place, rect, resizeFromCorner } from "../album";
-import { importPhoto, saveAlbum } from "../storage";
+import { importPhoto, isShared, saveAlbum } from "../storage";
 
 function position(photo) {
   return Object.fromEntries(Object.entries(rect(photo)).map(([k, v]) => [k, v * 100 + "%"]));
@@ -88,7 +88,8 @@ export function Editor({ spread, close }) {
     } catch {
       setBusy(false);
       setSaveFailed(true);
-      setError("Couldn’t save to this browser. Check available storage and try again.");
+      setError(isShared() ? "Couldn’t save the shared album. Check the connection and try again."
+        : "Couldn’t save to this browser. Check available storage and try again.");
     }
   }
 
@@ -120,8 +121,7 @@ export function Editor({ spread, close }) {
     const failed = [];
     for (const file of files) {
       try {
-        const photo = await importPhoto(file);
-        const item = fromCell.current ? { ...photo, w: 1, h: 1 } : photo;
+        const photo = await importPhoto(file);        const item = fromCell.current ? { ...photo, w: 1, h: 1 } : photo;
         const result = insert(pages, item, i);
         pages = result.album;
         i = result.index;
@@ -384,7 +384,7 @@ export function Editor({ spread, close }) {
           <p className="hint">Drag a block to move it or its lower-right corner to resize. Hold at an edge to turn the page.</p>
         </fieldset>
           <div className="export-row">
-            <p className="local">Done saves to this browser.</p>
+            <p className="local">{isShared() ? "Done saves for everyone." : "Done saves to this browser."}</p>
             <button className="export-site" disabled={busy} onClick={downloadSite} title="Download this site with its photos and text">
               {exporting ? "Preparing ZIP…" : "Export for Vercel ↓"}
             </button>
