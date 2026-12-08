@@ -1,4 +1,5 @@
-import { useCursor, useTexture } from "@react-three/drei";
+import { drawText } from "../text";
+import { useCursor } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useAtom } from "jotai";
 import { easing } from "maath";
@@ -6,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bone,
   BoxGeometry,
+  CanvasTexture,
   Color,
   Float32BufferAttribute,
   MathUtils,
@@ -17,12 +19,13 @@ import {
   Vector3,
 } from "three";
 import { degToRad } from "three/src/math/MathUtils.js";
-import { pageAtom, pages } from "./UI";
+import { pageAtom, sheetsAtom } from "../state";
+import { rect, PAPER } from "../album";
 
 const easingFactor = 0.5; 
 const easingFactorFold = 0.3; 
-const insideCurveStrength = 0.18;
-const outsideCurveStrength = 0.05; 
+const insideCurveStrength = 0.05;
+const outsideCurveStrength = 0.011;
 const turningCurveStrength = 0.09; 
 
 const PAGE_WIDTH = 1.28;
@@ -85,21 +88,123 @@ const pageMaterials = [
   }),
 ];
 
-pages.forEach((page) => {
-  useTexture.preload(`/textures/${page.front}.jpg`);
-  useTexture.preload(`/textures/${page.back}.jpg`);
-  useTexture.preload(`/textures/book-cover-roughness.jpg`);
-});
+const COVER_TITLE = ["Lovest", "Love"];
+const COVER_COLORS = ["#2a1a22", "#e75a9f"];
+
+const drawCover = (withTitle) => {
+  const width = 1024;
+  const height = Math.round((width * PAGE_HEIGHT) / PAGE_WIDTH);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, COVER_COLORS[0]);
+  gradient.addColorStop(1, COVER_COLORS[1]);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+
+  if (withTitle) {
+    ctx.fillStyle = "white";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "900 190px Poppins, sans-serif";
+    const lineHeight = 210;
+    const startY = height / 2 - ((COVER_TITLE.length - 1) * lineHeight) / 2;
+    COVER_TITLE.forEach((line, i) => {
+      ctx.fillText(line, width / 2, startY + i * lineHeight);
+    });
+  }
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+};
+
+const COVER_PATTERN_WORD = "love";
+
+// roughness map: black = glossy, white = matte, so the word shows up as a shiny pattern
+const drawCoverRoughness = () => {
+  const width = 1024;
+  const height = Math.round((width * PAGE_HEIGHT) / PAGE_WIDTH);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = "black";
+  ctx.textBaseline = "middle";
+  ctx.font = "900 110px Poppins, sans-serif";
+  const stepX = ctx.measureText(COVER_PATTERN_WORD).width + 60;
+  const stepY = 170;
+  for (let row = 0; row * stepY < height + stepY; row++) {
+    const offset = row % 2 ? -stepX / 2 : 0;
+    for (let x = offset; x < width; x += stepX) {
+      ctx.fillText(COVER_PATTERN_WORD, x, row * stepY + 60);
+    }
+  }
+
+  return new CanvasTexture(canvas);
+};
+
+let coverRoughness;
+const getCoverRoughness = () =>
+  (coverRoughness ??= drawCoverRoughness());
+
+function usePageTexture(face) {
+  const texture = useMemo(() => {
+    if (typeof face === "string") return drawCover(face === "book-cover");
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = Math.round(canvas.width * PAGE_HEIGHT / PAGE_WIDTH);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 8;
+    return map;
+  }, [face]);
+
+  useEffect(() => {
+    let active = true;
+    const canvas = texture.image;
+    const ctx = canvas.getContext("2d");
+    if (Array.isArray(face)) {
+      for (const photo of face) {
+        const box = rect(photo);
+        if (photo.type === "text") {
+          drawText(ctx, photo, canvas.width * box.left, canvas.height * box.top);
+          texture.needsUpdate = true;
+          continue;
+        }
+        const img = new Image();
+        img.onload = () => {
+          if (!active) return;
+          const w = canvas.width * box.width, h = canvas.height * box.height;
+          const scale = Math.max(w / img.width, h / img.height);
+          const sw = w / scale, sh = h / scale;
+          ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2,
+            sw, sh, canvas.width * box.left, canvas.height * box.top, w, h);
+          texture.needsUpdate = true;
+        };
+        img.src = photo.src;
+      }
+    }
+    return () => { active = false; texture.dispose(); };
+  }, [face, texture]);
+  return texture;
+}
 
 const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
-  const [picture, picture2, pictureRoughness] = useTexture([
-    `/textures/${front}.jpg`,
-    `/textures/${back}.jpg`,
-    ...(number === 0 || number === pages.length - 1
-      ? [`/textures/book-cover-roughness.jpg`]
-      : []),
-  ]);
-  picture.colorSpace = picture2.colorSpace = SRGBColorSpace;
+  const pictureRoughness = getCoverRoughness();
+  const picture = usePageTexture(front);
+  const picture2 = usePageTexture(back);
   const group = useRef();
   const turnedAt = useRef(0);
   const lastOpened = useRef(opened);
@@ -132,7 +237,7 @@ const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
               roughnessMap: pictureRoughness,
             }
           : {
-              roughness: 0.1,
+              roughness: 0.8,
             }),
         emissive: emissiveColor,
         emissiveIntensity: 0,
@@ -140,12 +245,12 @@ const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
       new MeshStandardMaterial({
         color: whiteColor,
         map: picture2,
-        ...(number === pages.length - 1
+        ...(back === "book-back"
           ? {
               roughnessMap: pictureRoughness,
             }
           : {
-              roughness: 0.1,
+              roughness: 0.8,
             }),
         emissive: emissiveColor,
         emissiveIntensity: 0,
@@ -158,7 +263,12 @@ const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
     mesh.add(skeleton.bones[0]);
     mesh.bind(skeleton);
     return mesh;
-  }, []);
+  }, [picture, picture2, pictureRoughness, number, back]);
+
+  useEffect(() => () => {
+    manualSkinnedMesh.material.slice(4).forEach(m => m.dispose());
+    manualSkinnedMesh.skeleton.dispose();
+  }, [manualSkinnedMesh]);
 
   useFrame((_, delta) => {
     if (!skinnedMeshRef.current) {
@@ -182,7 +292,7 @@ const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
 
     let targetRotation = opened ? -Math.PI / 2 : Math.PI / 2;
     if (!bookClosed) {
-      targetRotation += degToRad(number * 0.8);
+      targetRotation += degToRad((number - page) * 0.55);
     }
 
     const bones = skinnedMeshRef.current.skeleton.bones;
@@ -194,7 +304,7 @@ const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
       const turningIntensity =
         Math.sin(i * Math.PI * (1 / bones.length)) * turningTime;
       let rotationAngle =
-        insideCurveStrength * insideCurveIntensity * targetRotation -
+        ((i === 0 ? 0.72 : 0) + insideCurveStrength * insideCurveIntensity) * targetRotation -
         outsideCurveStrength * outsideCurveIntensity * targetRotation +
         turningCurveStrength * turningIntensity * targetRotation;
       let foldRotationAngle = degToRad(Math.sign(targetRotation) * 2);
@@ -262,39 +372,26 @@ const Page = ({ number, front, back, page, opened, bookClosed, ...props }) => {
 
 export const Book = ({ ...props }) => {
   const [page] = useAtom(pageAtom);
+  const [pages] = useAtom(sheetsAtom);
   const [delayedPage, setDelayedPage] = useState(page);
 
+  const center = useRef();
+  useFrame((_, delta) => {
+    const offset = page === 0 ? -PAGE_WIDTH / 2 : page === pages.length ? PAGE_WIDTH / 2 : 0;
+    easing.damp(center.current.position, "x", offset, 0.36, delta);
+  });
+
   useEffect(() => {
-    let timeout;
-    const goToPage = () => {
-      setDelayedPage((delayedPage) => {
-        if (page === delayedPage) {
-          return delayedPage;
-        } else {
-          timeout = setTimeout(
-            () => {
-              goToPage();
-            },
-            Math.abs(page - delayedPage) > 2 ? 50 : 150
-          );
-          if (page > delayedPage) {
-            return delayedPage + 1;
-          }
-          if (page < delayedPage) {
-            return delayedPage - 1;
-          }
-        }
-      });
-    };
-    goToPage();
-    return () => {
-      clearTimeout(timeout);
-    };
-  }, [page]);
+    if (page === delayedPage) return;
+    const timeout = setTimeout(() => {
+      setDelayedPage(delayedPage + Math.sign(page - delayedPage));
+    }, Math.abs(page - delayedPage) > 2 ? 50 : 100);
+    return () => clearTimeout(timeout);
+  }, [page, delayedPage]);
 
   return (
-    <group {...props} rotation-y={-Math.PI / 2}>
-      {[...pages].map((pageData, index) => (
+    <group ref={center} {...props} rotation-y={-Math.PI / 2}>
+      {pages.map((pageData, index) => (
         <Page
           key={index}
           page={delayedPage}
