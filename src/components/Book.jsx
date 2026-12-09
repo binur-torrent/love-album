@@ -184,6 +184,7 @@ function usePageTexture(face) {
           continue;
         }
         const img = new Image();
+        img.crossOrigin = "anonymous";
         img.onload = () => {
           if (!active) return;
           const w = canvas.width * box.width, h = canvas.height * box.height;
