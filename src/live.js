@@ -10,11 +10,15 @@ function withTimeout(promise, ms = 8000) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-export async function connect(url, key, fallback, onChange) {
+export async function connect(url, key, fallback, { onAlbum, onBackground }) {
   const supabase = createClient(url, key);
   const albums = () => supabase.from("album");
 
-  const { data, error } = await withTimeout(albums().select("pages").eq("id", 1).maybeSingle());
+  let { data, error } = await withTimeout(albums().select("pages, background").eq("id", 1).maybeSingle());
+  if (error?.code === "42703") {
+    console.warn("Run supabase/background.sql to enable shared backgrounds");
+    ({ data, error } = await withTimeout(albums().select("pages").eq("id", 1).maybeSingle()));
+  }
   if (error) throw error;
   let album = data?.pages;
   if (!album) {
@@ -25,8 +29,10 @@ export async function connect(url, key, fallback, onChange) {
 
   supabase.channel("album")
     .on("postgres_changes", { event: "*", schema: "public", table: "album", filter: "id=eq.1" }, ({ new: row }) => {
+      if (!row) return;
+      onBackground(row.background);
       // Our own saves echo back; applying them could undo newer local keystrokes.
-      if (row?.pages && row.updated_by !== me) onChange(row.pages);
+      if (row.pages && row.updated_by !== me) onAlbum(row.pages);
     })
     .subscribe();
 
@@ -42,19 +48,32 @@ export async function connect(url, key, fallback, onChange) {
   }
   document.addEventListener("visibilitychange", () => document.hidden && flush().catch(console.error));
 
+  const bucket = () => supabase.storage.from("photos");
+  async function upload(path, blob) {
+    const { error } = await bucket().upload(path, blob, { contentType: "image/jpeg" });
+    if (error) throw error;
+    return bucket().getPublicUrl(path).data.publicUrl;
+  }
   return {
     album,
+    background: data?.background ?? null,
     push(pages) {
       pending = pages;
       clearTimeout(timer);
       timer = setTimeout(() => flush().catch(console.error), 250);
     },
     flush,
-    async upload(path, blob) {
-      const bucket = supabase.storage.from("photos");
-      const { error } = await bucket.upload(path, blob, { contentType: "image/jpeg" });
+    upload,
+    async setBackground(value) {
+      const { data: row, error } = await albums().select("background").eq("id", 1).single();
       if (error) throw error;
-      return bucket.getPublicUrl(path).data.publicUrl;
+      const { error: saveError } = await albums().update({ background: value, updated_by: me }).eq("id", 1);
+      if (saveError) throw saveError;
+      const old = row.background?.split("/object/public/photos/")[1];
+      if (old?.startsWith("backgrounds/") && row.background !== value) {
+        const { error } = await bucket().remove([old]);
+        if (error) console.warn("Old background not deleted", error);
+      }
     },
   };
 }
