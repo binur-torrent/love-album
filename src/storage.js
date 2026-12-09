@@ -26,11 +26,11 @@ export async function readAlbum(onRemoteChange) {
       albumKey = "book-" + Array.from(new Uint8Array(hash)).join("-");
     }
   }
-  const key = import.meta.env.VITE_LIVEBLOCKS_PUBLIC_KEY;
-  if (key) {
+  const { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: key } = import.meta.env;
+  if (url && key) {
     try {
       const { connect } = await import("./live");
-      live = await connect(key, published, onRemoteChange);
+      live = await connect(url, key, published, onRemoteChange);
       return live.album;
     } catch (error) {
       console.warn("Shared album unavailable", error);
@@ -59,7 +59,10 @@ export function pushAlbum(album) {
 }
 
 export async function saveAlbum(album) {
-  if (live) return live.push(album);
+  if (live) {
+    live.push(album);
+    return live.flush();
+  }
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("albums", "readwrite");
@@ -92,8 +95,7 @@ export async function importPhoto(file) {
     let src;
     if (live) {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
-      const { upload } = await import("@vercel/blob/client");
-      src = (await upload(`photos/${id}.jpg`, blob, { access: "public", handleUploadUrl: "/api/upload" })).url;
+      src = await live.upload(`${id}.jpg`, blob);
     } else {
       src = canvas.toDataURL("image/jpeg", 0.9);
     }

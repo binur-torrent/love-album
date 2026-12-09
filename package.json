@@ -11,11 +11,10 @@
   "dependencies": {
     "@fontsource/neucha": "^5.3.1",
     "@fontsource/poppins": "^5.3.1",
-    "@liveblocks/client": "^3.25.2",
     "@react-three/drei": "^9.108.1",
     "@react-three/fiber": "^8.16.8",
+    "@supabase/supabase-js": "^2.120.0",
     "@types/three": "0.152.1",
-    "@vercel/blob": "^2.9.0",
     "autoprefixer": "^10.4.19",
     "fflate": "^0.8.4",
     "heic-to": "^1.6.7",
